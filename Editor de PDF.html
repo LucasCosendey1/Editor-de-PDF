@@ -66,6 +66,7 @@ header h1 { font-size: 15px; font-weight: 700; color: #f87171; white-space: nowr
   display: flex; justify-content: center;
   align-items: flex-start; padding: 24px;
 }
+.canvas-area.drag-over { outline: 3px dashed #3b82f6; outline-offset: -6px; }
 
 /* page wrapper */
 .page-wrap {
@@ -86,8 +87,7 @@ header h1 { font-size: 15px; font-weight: 700; color: #f87171; white-space: nowr
   padding: 0 1px;
   border-radius: 2px;
   transition: border-color .1s, background .1s;
-  /* text rendered on top of PDF pixels */
-  color: transparent; /* hides the overlay text by default */
+  color: transparent;
   background: transparent;
   caret-color: #2563eb;
   overflow: visible;
@@ -95,7 +95,7 @@ header h1 { font-size: 15px; font-weight: 700; color: #f87171; white-space: nowr
 .txt-block:hover {
   border-color: rgba(59,130,246,.5);
   background: rgba(59,130,246,.06);
-  color: rgba(0,0,0,.0); /* still transparent - show pdf underneath */
+  color: rgba(0,0,0,.0);
 }
 .txt-block:focus, .txt-block.editing {
   border-color: #3b82f6;
@@ -125,6 +125,15 @@ header h1 { font-size: 15px; font-weight: 700; color: #f87171; white-space: nowr
   background: #3b82f6; border-radius: 2px;
   cursor: se-resize;
 }
+/* delete badge on selected image */
+.img-del-btn {
+  position: absolute; top: -10px; right: -10px;
+  width: 20px; height: 20px;
+  background: #ef4444; color: #fff; border: none;
+  border-radius: 50%; font-size: 12px; line-height: 20px; text-align: center;
+  cursor: pointer; display: none; z-index: 20;
+}
+.img-el.selected .img-del-btn { display: block; }
 
 /* dropzone */
 #dropzone {
@@ -144,6 +153,42 @@ header h1 { font-size: 15px; font-weight: 700; color: #f87171; white-space: nowr
 /* page nav */
 .page-nav { display: flex; align-items: center; gap: 5px; }
 .page-nav input { width: 36px; text-align: center; background: #374151; border: 1px solid #4b5563; color: #e5e7eb; border-radius: 4px; padding: 4px 2px; font-size: 12px; }
+
+/* ── NEW: FLOATING FORMAT TOOLBAR ── */
+#fmt-bar {
+  position: fixed;
+  z-index: 1000;
+  background: #1f2937;
+  border: 1px solid #4b5563;
+  border-radius: 8px;
+  padding: 6px 10px;
+  display: none;
+  align-items: center;
+  gap: 6px;
+  box-shadow: 0 4px 20px rgba(0,0,0,.5);
+  flex-wrap: wrap;
+}
+#fmt-bar.visible { display: flex; }
+#fmt-bar label { font-size: 11px; color: #9ca3af; }
+#fmt-bar select, #fmt-bar input[type=number] {
+  background: #374151; border: 1px solid #4b5563; color: #e5e7eb;
+  border-radius: 5px; padding: 3px 6px; font-size: 12px;
+}
+#fmt-bar input[type=number] { width: 52px; }
+#fmt-bar input[type=color] { width: 28px; height: 26px; border: none; background: none; cursor: pointer; padding: 0; border-radius: 4px; }
+.fmt-btn {
+  width: 26px; height: 26px; border: none; border-radius: 5px;
+  background: #374151; color: #e5e7eb; cursor: pointer; font-size: 13px;
+  display: flex; align-items: center; justify-content: center;
+  transition: background .1s;
+}
+.fmt-btn:hover { background: #4b5563; }
+.fmt-btn.active { background: #3b82f6; color: #fff; }
+.fmt-sep { width: 1px; height: 20px; background: #374151; }
+
+/* ── NEW: ZOOM controls ── */
+.zoom-ctrls { display: flex; align-items: center; gap: 4px; }
+.zoom-ctrls span { font-size: 12px; color: #9ca3af; min-width: 36px; text-align: center; }
 </style>
 </head>
 <body>
@@ -171,10 +216,51 @@ header h1 { font-size: 15px; font-weight: 700; color: #f87171; white-space: nowr
 
   <div class="sep"></div>
 
+  <!-- NEW: zoom -->
+  <div class="zoom-ctrls">
+    <button class="btn btn-dark" onclick="changeZoom(-0.2)">−</button>
+    <span id="zoomLbl">100%</span>
+    <button class="btn btn-dark" onclick="changeZoom(+0.2)">+</button>
+  </div>
+
+  <div class="sep"></div>
+
   <button class="btn btn-dark" onclick="undoImg()" id="undoBtn" disabled>↩ Desfazer imagem</button>
   <button class="btn btn-green" id="dlBtn" onclick="exportPDF()" disabled>⬇ Exportar PDF</button>
   <span class="hint" id="hint">Clique em qualquer texto do PDF para editar</span>
 </header>
+
+<!-- NEW: floating format toolbar -->
+<div id="fmt-bar">
+  <label>Fonte</label>
+  <select id="fmtFamily" onchange="applyFmtFromBar()">
+    <option value="Helvetica">Helvetica</option>
+    <option value="Times">Times New Roman</option>
+    <option value="Courier">Courier</option>
+  </select>
+
+  <label>Tamanho</label>
+  <input type="number" id="fmtSize" min="4" max="200" value="12" onchange="applyFmtFromBar()" oninput="applyFmtFromBar()">
+
+  <div class="fmt-sep"></div>
+
+  <button class="fmt-btn" id="fmtBold"      title="Negrito (Ctrl+B)"      onclick="toggleFmt('bold')"><b>B</b></button>
+  <button class="fmt-btn" id="fmtItalic"    title="Itálico (Ctrl+I)"      onclick="toggleFmt('italic')"><i>I</i></button>
+  <button class="fmt-btn" id="fmtUnderline" title="Sublinhado (Ctrl+U)"   onclick="toggleFmt('underline')"><u>S</u></button>
+
+  <div class="fmt-sep"></div>
+
+  <label>Cor do texto</label>
+  <input type="color" id="fmtColor" value="#000000" onchange="applyFmtFromBar()" title="Cor do texto">
+
+  <label>Fundo</label>
+  <input type="color" id="fmtBg" value="#ffffff" onchange="applyFmtFromBar()" title="Cor de fundo">
+  <button class="fmt-btn" id="fmtBgNone" title="Sem fundo" onclick="clearBg()" style="font-size:10px;width:36px">Sem fundo</button>
+
+  <div class="fmt-sep"></div>
+
+  <button class="fmt-btn" title="Fechar" onclick="hideFmtBar()" style="color:#ef4444">✕</button>
+</div>
 
 <div class="main">
   <div class="sidebar" id="sidebar">
@@ -187,7 +273,7 @@ header h1 { font-size: 15px; font-weight: 700; color: #f87171; white-space: nowr
         <polyline points="14 2 14 8 20 8"/>
       </svg>
       <p>Nenhum PDF aberto</p>
-      <small>Clique em "Abrir PDF" para começar</small>
+      <small>Clique em "Abrir PDF" ou arraste um PDF aqui</small>
     </div>
   </div>
 </div>
@@ -204,7 +290,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc =
 // ── STATE ──
 let pdfJsDoc = null, pdfLibDoc = null, originalBytes = null;
 let currentPage = 1, totalPages = 0;
-const PAGE_SCALE = 1.6;
+let PAGE_SCALE = 1.6; // NEW: mutable for zoom
 
 // textBlocks[pageNum] = [{id, origText, currentText, x,y,w,h,fontSize,fontName,color, transform, pdfX,pdfY}]
 let textBlocks = {};
@@ -217,10 +303,20 @@ let selectedImg = null;
 let draggingImg = null, dragOffX, dragOffY;
 let resizingImg = null, resizeStartX, resizeStartY, resizeStartW, resizeStartH;
 
+// NEW: currently focused block reference
+let activeBl = null, activeDiv = null;
+let lastActiveBl = null, lastActiveDiv = null; // fallback quando blur dispara antes do change
+let fmtBarHideTimer = null;
+
 // ── OPEN ──
 function openFile() { document.getElementById('fileInput').click(); }
 document.getElementById('fileInput').addEventListener('change', async e => {
   const file = e.target.files[0]; if (!file) return;
+  await loadPdfFile(file);
+});
+
+// NEW: helper to load from File object (used by both input and drag-drop)
+async function loadPdfFile(file) {
   setStatus('Carregando…');
   originalBytes = await file.arrayBuffer();
   pdfJsDoc  = await pdfjsLib.getDocument({ data: originalBytes.slice(0) }).promise;
@@ -233,7 +329,7 @@ document.getElementById('fileInput').addEventListener('change', async e => {
   await buildThumbs();
   await renderPage(1);
   setStatus(`${file.name} — ${totalPages} página(s). Clique num texto para editar.`);
-});
+}
 
 // ── THUMBNAILS ──
 async function buildThumbs() {
@@ -290,13 +386,10 @@ async function renderPage(num) {
     textBlocks[num] = tc.items
       .filter(it => it.str && it.str.trim())
       .map((it, idx) => {
-        // it.transform = [sx, ky, kx, sy, tx, ty] in PDF user space
         const [sx, ky, kx, sy, tx, ty] = it.transform;
-        const fontSize = Math.sqrt(sx*sx + ky*ky); // approximate
+        const fontSize = Math.sqrt(sx*sx + ky*ky);
 
-        // Map PDF coords → screen coords using viewport transform
-        // viewport.transform = [scale,0,0,-scale,0,height]
-        const vt = vp.transform; // [s,0,0,-s,offsetX,offsetY]
+        const vt = vp.transform;
         const screenX = vt[0]*tx + vt[2]*ty + vt[4];
         const screenY = vt[1]*tx + vt[3]*ty + vt[5];
         const screenFS = fontSize * vp.scale;
@@ -308,17 +401,42 @@ async function renderPage(num) {
           origText: it.str,
           currentText: it.str,
           modified: false,
-          // screen coords
           x: screenX, y: screenY - screenFS, w: Math.max(screenW, 10), h: screenH,
           fontSize: screenFS,
-          // PDF coords (for export)
           pdfX: tx, pdfY: ty,
           pdfFontSize: fontSize,
           pdfW: it.width || it.str.length * fontSize * 0.6,
           fontName: it.fontName || 'Helvetica',
           transform: it.transform,
+          // NEW: formatting fields
+          textColor: '#000000',
+          bgColor: '',           // empty = transparent
+          fontFamily: 'Helvetica',
+          bold: false,
+          italic: false,
+          underline: false,
+          customFontSize: null,  // null = use original pdfFontSize
         };
       });
+  } else {
+    // re-scale existing block positions for new PAGE_SCALE
+    const pdfJsPage = await pdfJsDoc.getPage(num);
+    const freshVp = pdfJsPage.getViewport({ scale: PAGE_SCALE });
+    const tc = await pdfJsPage.getTextContent();
+    textBlocks[num].forEach((bl, idx) => {
+      const it = tc.items.filter(i => i.str && i.str.trim())[idx];
+      if (!it) return;
+      const [sx, ky, , , tx, ty] = it.transform;
+      const fontSize = Math.sqrt(sx*sx + ky*ky);
+      const vt = freshVp.transform;
+      const screenX = vt[0]*tx + vt[2]*ty + vt[4];
+      const screenY = vt[1]*tx + vt[3]*ty + vt[5];
+      const screenFS = fontSize * freshVp.scale;
+      const screenW  = (it.width || it.str.length * fontSize * 0.6) * freshVp.scale;
+      bl.x = screenX; bl.y = screenY - screenFS;
+      bl.w = Math.max(screenW, 10); bl.h = screenFS * 1.2;
+      bl.fontSize = screenFS;
+    });
   }
 
   // render text overlays
@@ -332,10 +450,17 @@ async function renderPage(num) {
     div.style.top      = bl.y + 'px';
     div.style.width    = bl.w + 'px';
     div.style.minWidth = bl.w + 'px';
-    div.style.fontSize = bl.fontSize + 'px';
+    div.style.fontSize = (bl.customFontSize || bl.fontSize) + 'px';
     div.style.lineHeight = '1';
+    // NEW: apply saved formatting
+    applyFmtToDiv(div, bl);
 
-    div.addEventListener('focus', () => div.classList.add('editing'));
+    div.addEventListener('focus', () => {
+      div.classList.add('editing');
+      // NEW: show format bar
+      activeBl = bl; activeDiv = div;
+      showFmtBar(bl, div);
+    });
     div.addEventListener('blur', () => {
       div.classList.remove('editing');
       const newText = div.textContent;
@@ -343,7 +468,6 @@ async function renderPage(num) {
         bl.currentText = newText;
         bl.modified = true;
         div.classList.add('modified');
-        // widen block if text grew
         const tmp = document.createElement('span');
         tmp.style.cssText = `position:absolute;visibility:hidden;white-space:pre;font-size:${bl.fontSize}px`;
         tmp.textContent = newText;
@@ -352,6 +476,12 @@ async function renderPage(num) {
         document.body.removeChild(tmp);
         div.style.width = bl.w + 'px';
       }
+      // NEW: delayed hide — só esconde se o foco não foi para dentro da toolbar
+      fmtBarHideTimer = setTimeout(() => {
+        const bar = document.getElementById('fmt-bar');
+        const focused = document.activeElement;
+        if (focused !== activeDiv && !bar.contains(focused)) hideFmtBar();
+      }, 250);
     });
     wrap.appendChild(div);
   });
@@ -419,9 +549,17 @@ function renderImgEl(im, wrap) {
   handle.className = 'resize-handle';
   el.appendChild(handle);
 
+  // NEW: delete button on selected image
+  const delBtn = document.createElement('button');
+  delBtn.className = 'img-del-btn';
+  delBtn.textContent = '×';
+  delBtn.title = 'Remover imagem';
+  delBtn.onclick = e => { e.stopPropagation(); deleteImg(im.id); };
+  el.appendChild(delBtn);
+
   // drag
   el.addEventListener('mousedown', e => {
-    if (e.target === handle) return;
+    if (e.target === handle || e.target === delBtn) return;
     selectImg(im.id);
     const r = el.getBoundingClientRect();
     dragOffX = e.clientX - r.left;
@@ -461,10 +599,28 @@ document.addEventListener('mousemove', e => {
 });
 document.addEventListener('mouseup', () => { draggingImg = null; resizingImg = null; });
 
+// NEW: delete selected image with Delete key
+document.addEventListener('keydown', e => {
+  if ((e.key === 'Delete' || e.key === 'Backspace') && selectedImg && document.activeElement.tagName !== 'INPUT' && !document.activeElement.isContentEditable) {
+    deleteImg(selectedImg);
+  }
+});
+
 function selectImg(id) {
   document.querySelectorAll('.img-el').forEach(el => el.classList.remove('selected'));
   selectedImg = id;
   const el = document.getElementById(id); if (el) el.classList.add('selected');
+}
+
+// NEW: deleteImg (used by delete btn and Delete key)
+function deleteImg(id) {
+  images[currentPage] = (images[currentPage] || []).filter(im => im.id !== id);
+  imgHistory = imgHistory.filter(h => h.id !== id);
+  const el = document.getElementById(id); if (el) el.remove();
+  if (selectedImg === id) selectedImg = null;
+  document.getElementById('undoBtn').disabled =
+    !(images[currentPage] && images[currentPage].length > 0);
+  setStatus('Imagem removida.');
 }
 
 function undoImg() {
@@ -488,14 +644,156 @@ document.getElementById('pageNum').addEventListener('change', e => {
 
 function setStatus(m) { document.getElementById('status').textContent = m; }
 
+// ── NEW: ZOOM ──
+function changeZoom(delta) {
+  PAGE_SCALE = Math.max(0.5, Math.min(3.0, PAGE_SCALE + delta));
+  document.getElementById('zoomLbl').textContent = Math.round(PAGE_SCALE / 1.6 * 100) + '%';
+  if (pdfJsDoc) renderPage(currentPage);
+}
+
+// ── NEW: DRAG & DROP PDF onto canvas area ──
+const canvasArea = document.getElementById('canvasArea');
+canvasArea.addEventListener('dragover', e => { e.preventDefault(); canvasArea.classList.add('drag-over'); });
+canvasArea.addEventListener('dragleave', () => canvasArea.classList.remove('drag-over'));
+canvasArea.addEventListener('drop', async e => {
+  e.preventDefault();
+  canvasArea.classList.remove('drag-over');
+  const file = Array.from(e.dataTransfer.files).find(f => f.type === 'application/pdf');
+  if (file) await loadPdfFile(file);
+  else setStatus('Apenas arquivos .pdf são aceitos.');
+});
+
+// ── NEW: FORMAT BAR ──
+function showFmtBar(bl, div) {
+  clearTimeout(fmtBarHideTimer);
+  const bar = document.getElementById('fmt-bar');
+  // populate controls with bl values
+  document.getElementById('fmtFamily').value    = bl.fontFamily    || 'Helvetica';
+  document.getElementById('fmtSize').value      = bl.customFontSize || Math.round(bl.pdfFontSize) || 12;
+  document.getElementById('fmtColor').value     = bl.textColor     || '#000000';
+  document.getElementById('fmtBg').value        = bl.bgColor && bl.bgColor !== '' ? bl.bgColor : '#ffffff';
+  document.getElementById('fmtBold').classList.toggle('active',      !!bl.bold);
+  document.getElementById('fmtItalic').classList.toggle('active',    !!bl.italic);
+  document.getElementById('fmtUnderline').classList.toggle('active', !!bl.underline);
+
+  // position above the block
+  const rect = div.getBoundingClientRect();
+  bar.style.left = Math.max(4, rect.left) + 'px';
+  bar.style.top  = Math.max(4, rect.top - 56) + 'px';
+  bar.classList.add('visible');
+
+  // salva referência de fallback
+  lastActiveBl = bl; lastActiveDiv = div;
+
+  // Impede perda de foco ao clicar em áreas não-interativas da toolbar
+  // mas deixa select/input/button funcionarem normalmente
+  bar.onmousedown = e => {
+    const tag = e.target.tagName;
+    if (tag !== 'SELECT' && tag !== 'INPUT' && tag !== 'BUTTON' && tag !== 'OPTION') {
+      e.preventDefault();
+    }
+  };
+}
+
+function hideFmtBar() {
+  document.getElementById('fmt-bar').classList.remove('visible');
+  activeBl = null; activeDiv = null;
+}
+
+function applyFmtFromBar() {
+  // usa fallback caso o bloco tenha perdido foco para o toolbar
+  const bl  = activeBl  || lastActiveBl;
+  const div = activeDiv || lastActiveDiv;
+  if (!bl || !div) return;
+
+  bl.fontFamily     = document.getElementById('fmtFamily').value;
+  bl.customFontSize = parseFloat(document.getElementById('fmtSize').value) || null;
+  bl.textColor      = document.getElementById('fmtColor').value;
+  bl.bgColor        = document.getElementById('fmtBg').value;
+  bl.modified       = true;
+  applyFmtToDiv(div, bl);
+  div.classList.add('modified');
+}
+
+function clearBg() {
+  const bl = activeBl || lastActiveBl;
+  const div = activeDiv || lastActiveDiv;
+  if (!bl) return;
+  bl.bgColor = '';
+  document.getElementById('fmtBg').value = '#ffffff';
+  bl.modified = true;
+  applyFmtToDiv(div, bl);
+}
+
+function toggleFmt(prop) {
+  const bl = activeBl || lastActiveBl;
+  const div = activeDiv || lastActiveDiv;
+  if (!bl) return;
+  bl[prop] = !bl[prop];
+  document.getElementById('fmt' + prop.charAt(0).toUpperCase() + prop.slice(1))
+    .classList.toggle('active', bl[prop]);
+  bl.modified = true;
+  applyFmtToDiv(div, bl);
+  if (div) div.classList.add('modified');
+}
+
+function applyFmtToDiv(div, bl) {
+  if (!bl.modified && !bl.textColor && !bl.bgColor && !bl.bold && !bl.italic && !bl.underline && !bl.customFontSize) return;
+  const focused = document.activeElement === div;
+  if (bl.bgColor) {
+    div.style.setProperty('--fmt-bg', bl.bgColor);
+  }
+  // Apply visual formatting
+  div.style.fontFamily   = bl.fontFamily === 'Times' ? 'Georgia, serif' : bl.fontFamily === 'Courier' ? 'Courier New, monospace' : 'Helvetica, Arial, sans-serif';
+  div.style.fontWeight   = bl.bold      ? 'bold'    : 'normal';
+  div.style.fontStyle    = bl.italic    ? 'italic'  : 'normal';
+  div.style.textDecoration = bl.underline ? 'underline' : 'none';
+  if (bl.customFontSize) div.style.fontSize = bl.customFontSize + 'px';
+  // color only visible when editing or modified
+  if (focused || bl.modified) {
+    div.style.color = bl.textColor || '#111';
+    if (bl.bgColor) div.style.background = bl.bgColor;
+  }
+}
+
 // ── EXPORT ──
 async function exportPDF() {
   if (!pdfLibDoc) return;
   setStatus('Exportando…');
 
-  // We work on a fresh copy each time to avoid double-writing
   const freshDoc = await PDFLib.PDFDocument.load(originalBytes);
   const { rgb } = PDFLib;
+
+  // pre-embed all needed fonts
+  const fontCache = {};
+  async function getFont(family, bold, italic) {
+    const key = `${family}-${bold}-${italic}`;
+    if (fontCache[key]) return fontCache[key];
+    let sn;
+    if (family === 'Times') {
+      sn = bold && italic ? PDFLib.StandardFonts.TimesRomanBoldItalic
+         : bold           ? PDFLib.StandardFonts.TimesRomanBold
+         : italic         ? PDFLib.StandardFonts.TimesRomanItalic
+         :                  PDFLib.StandardFonts.TimesRoman;
+    } else if (family === 'Courier') {
+      sn = bold && italic ? PDFLib.StandardFonts.CourierBoldOblique
+         : bold           ? PDFLib.StandardFonts.CourierBold
+         : italic         ? PDFLib.StandardFonts.CourierOblique
+         :                  PDFLib.StandardFonts.Courier;
+    } else {
+      sn = bold && italic ? PDFLib.StandardFonts.HelveticaBoldOblique
+         : bold           ? PDFLib.StandardFonts.HelveticaBold
+         : italic         ? PDFLib.StandardFonts.HelveticaOblique
+         :                  PDFLib.StandardFonts.Helvetica;
+    }
+    const f = await freshDoc.embedFont(sn);
+    fontCache[key] = f; return f;
+  }
+
+  function hexToRgb(hex) {
+    const h = hex.replace('#','');
+    return rgb(parseInt(h.slice(0,2),16)/255, parseInt(h.slice(2,4),16)/255, parseInt(h.slice(4,6),16)/255);
+  }
 
   for (let pn = 1; pn <= totalPages; pn++) {
     const pdfPage = freshDoc.getPage(pn - 1);
@@ -503,7 +801,6 @@ async function exportPDF() {
 
     const pdfJsPage = await pdfJsDoc.getPage(pn);
     const vp = pdfJsPage.getViewport({ scale: PAGE_SCALE });
-    // screen → pdf scale
     const sx = pW / vp.width;
     const sy = pH / vp.height;
 
@@ -512,28 +809,41 @@ async function exportPDF() {
     for (const bl of blocks) {
       if (!bl.modified) continue;
 
-      // Cover original text with a white rect
-      // PDF y is bottom-up; bl.pdfY is already PDF y (baseline)
-      const coverH = bl.pdfFontSize * 1.4;
+      const fs = bl.customFontSize || bl.pdfFontSize;
+      const coverH = fs * 1.4;
+
+      // Cover original with bg color (or white)
+      const bgHex = bl.bgColor || '#ffffff';
       pdfPage.drawRectangle({
         x: bl.pdfX - 1,
-        y: bl.pdfY - bl.pdfFontSize * 0.3,
-        width: bl.pdfW + 8,
+        y: bl.pdfY - fs * 0.3,
+        width: (bl.pdfW + 8) * (bl.customFontSize ? bl.customFontSize / bl.pdfFontSize : 1),
         height: coverH,
-        color: rgb(1, 1, 1),
-        opacity: 1,
+        color: hexToRgb(bgHex),
+        opacity: bl.bgColor ? 1 : 1,
       });
 
       // Draw new text
       try {
-        const font = await freshDoc.embedFont(PDFLib.StandardFonts.Helvetica);
+        const font = await getFont(bl.fontFamily || 'Helvetica', !!bl.bold, !!bl.italic);
+        const textColor = hexToRgb(bl.textColor || '#000000');
         pdfPage.drawText(bl.currentText, {
           x: bl.pdfX,
           y: bl.pdfY,
-          size: bl.pdfFontSize,
+          size: fs,
           font,
-          color: rgb(0, 0, 0),
+          color: textColor,
         });
+        // Underline
+        if (bl.underline) {
+          const textWidth = font.widthOfTextAtSize(bl.currentText, fs);
+          pdfPage.drawLine({
+            start: { x: bl.pdfX,              y: bl.pdfY - fs * 0.12 },
+            end:   { x: bl.pdfX + textWidth,  y: bl.pdfY - fs * 0.12 },
+            thickness: Math.max(0.5, fs * 0.05),
+            color: textColor,
+          });
+        }
       } catch(e) { console.warn('text draw error', e); }
     }
 
@@ -549,12 +859,9 @@ async function exportPDF() {
           embedded = await freshDoc.embedJpg(imgBytes);
         }
       } catch(e) {
-        // fallback: try jpg
         try { embedded = await freshDoc.embedJpg(imgBytes); } catch(e2) { continue; }
       }
 
-      // Convert screen coords → PDF coords
-      // PDF origin is bottom-left, screen origin is top-left
       const imgX = im.x * sx;
       const imgW = im.w * sx;
       const imgH = im.h * sy;
