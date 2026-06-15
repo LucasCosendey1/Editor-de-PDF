@@ -14,7 +14,7 @@ Um editor de PDF leve que roda direto no navegador — sem servidor, sem instala
 
 ## 🚀 Como usar
 
-Nenhuma instalação necessária. Basta abrir o `pdf-editor.html` em qualquer navegador moderno (Chrome, Edge, Firefox).
+Nenhuma instalação necessária. Basta abrir o `index.html` em qualquer navegador moderno (Chrome, Edge, Firefox).
 
 1. Clique em **Abrir PDF** e escolha um arquivo `.pdf`
 2. Clique em qualquer texto da página para editá-lo
@@ -47,7 +47,7 @@ Ambas são carregadas do cdnjs — para uso offline, substitua pelos arquivos lo
 ## 📁 Estrutura do projeto
 
 ```
-pdf-editor.html   # aplicação inteira em um único arquivo
+index.html   # aplicação inteira em um único arquivo
 README.md
 ```
 
