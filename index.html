@@ -308,6 +308,41 @@ let activeBl = null, activeDiv = null;
 let lastActiveBl = null, lastActiveDiv = null; // fallback quando blur dispara antes do change
 let fmtBarHideTimer = null;
 
+// NEW: fidelidade — detecta família/peso/estilo reais a partir do nome interno da fonte do PDF
+function detectFontFamily(fontName) {
+  const n = (fontName || '').toLowerCase();
+  if (n.includes('times') || n.includes('serif') || n.includes('georgia') || n.includes('minion') || n.includes('garamond')) return 'Times';
+  if (n.includes('courier') || n.includes('mono') || n.includes('consolas')) return 'Courier';
+  return 'Helvetica';
+}
+function detectBold(fontName) {
+  return /bold|black|heavy|semibold/i.test(fontName || '');
+}
+function detectItalic(fontName) {
+  return /italic|oblique/i.test(fontName || '');
+}
+// NEW: fidelidade — amostra a cor real do texto direto no canvas já renderizado
+function sampleTextColor(ctx, x, y, w, h) {
+  try {
+    const sx = Math.max(0, Math.round(x));
+    const sy = Math.max(0, Math.round(y));
+    const sw = Math.max(1, Math.round(w));
+    const sh = Math.max(1, Math.round(h));
+    const data = ctx.getImageData(sx, sy, sw, sh).data;
+    let best = null, bestDark = 999;
+    for (let i = 0; i < data.length; i += 4) {
+      const r = data[i], g = data[i+1], b = data[i+2], a = data[i+3];
+      if (a < 100) continue;
+      const luminance = 0.299*r + 0.587*g + 0.114*b;
+      // pega o pixel mais escuro/saturado da região = provável traço do glifo
+      if (luminance < bestDark) { bestDark = luminance; best = [r,g,b]; }
+    }
+    if (!best) return '#000000';
+    const toHex = v => v.toString(16).padStart(2, '0');
+    return `#${toHex(best[0])}${toHex(best[1])}${toHex(best[2])}`;
+  } catch (e) { return '#000000'; }
+}
+
 // ── OPEN ──
 function openFile() { document.getElementById('fileInput').click(); }
 document.getElementById('fileInput').addEventListener('change', async e => {
@@ -375,7 +410,8 @@ async function renderPage(num) {
   wrap.appendChild(cv);
   area.appendChild(wrap);
 
-  await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+  const cvCtx = cv.getContext('2d');
+  await page.render({ canvasContext: cvCtx, viewport: vp }).promise;
 
   // ── Extract & overlay text ──
   if (!textBlocks[num]) {
@@ -396,6 +432,15 @@ async function renderPage(num) {
         const screenW  = (it.width  || it.str.length * fontSize * 0.6) * vp.scale;
         const screenH  = screenFS * 1.2;
 
+        // NEW: fidelidade — usa a MESMA fonte que o pdf.js já registrou (via @font-face)
+        // para desenhar o canvas. Isso garante peso/estilo idênticos ao original,
+        // em vez de tentar adivinhar por regex (o que causava a troca de fonte ao digitar).
+        const realFamily  = detectFontFamily(it.fontName); // usado só no export (Times/Courier/Helvetica)
+        const displayFont = it.fontName
+          ? `"${it.fontName}", ${realFamily === 'Times' ? 'serif' : realFamily === 'Courier' ? 'monospace' : 'sans-serif'}`
+          : null;
+        const realColor  = sampleTextColor(cvCtx, screenX, screenY - screenFS, Math.max(screenW, 10), screenH);
+
         return {
           id: `tb-${num}-${idx}`,
           origText: it.str,
@@ -408,10 +453,12 @@ async function renderPage(num) {
           pdfW: it.width || it.str.length * fontSize * 0.6,
           fontName: it.fontName || 'Helvetica',
           transform: it.transform,
-          // NEW: formatting fields
-          textColor: '#000000',
+          // NEW: formatting fields — agora inicializados com os valores reais do PDF,
+          // então digitar do lado de uma letra mantém a fonte/cor originais
+          textColor: realColor,
           bgColor: '',           // empty = transparent
-          fontFamily: 'Helvetica',
+          fontFamily: realFamily,   // usado no EXPORT (pdf-lib só tem Times/Courier/Helvetica)
+          displayFont: displayFont, // usado na TELA (fonte real, pixel-perfeito)
           bold: false,
           italic: false,
           underline: false,
@@ -707,6 +754,7 @@ function applyFmtFromBar() {
   if (!bl || !div) return;
 
   bl.fontFamily     = document.getElementById('fmtFamily').value;
+  bl.displayFont    = null; // NEW: escolha manual do usuário sobrepõe a fonte real detectada
   bl.customFontSize = parseFloat(document.getElementById('fmtSize').value) || null;
   bl.textColor      = document.getElementById('fmtColor').value;
   bl.bgColor        = document.getElementById('fmtBg').value;
@@ -744,7 +792,7 @@ function applyFmtToDiv(div, bl) {
     div.style.setProperty('--fmt-bg', bl.bgColor);
   }
   // Apply visual formatting
-  div.style.fontFamily   = bl.fontFamily === 'Times' ? 'Georgia, serif' : bl.fontFamily === 'Courier' ? 'Courier New, monospace' : 'Helvetica, Arial, sans-serif';
+  div.style.fontFamily   = bl.displayFont || (bl.fontFamily === 'Times' ? 'Georgia, serif' : bl.fontFamily === 'Courier' ? 'Courier New, monospace' : 'Helvetica, Arial, sans-serif');
   div.style.fontWeight   = bl.bold      ? 'bold'    : 'normal';
   div.style.fontStyle    = bl.italic    ? 'italic'  : 'normal';
   div.style.textDecoration = bl.underline ? 'underline' : 'none';
